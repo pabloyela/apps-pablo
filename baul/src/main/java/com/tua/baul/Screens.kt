@@ -1302,6 +1302,14 @@ private fun AjustesScreen(a: MainActivity) {
                 if (gestiona) null else "Activar"
             ) { a.abrirPermisoGestion() }
             Spacer(Modifier.height(12.dp))
+            var textoFav by remember {
+                mutableStateOf("Trae los favoritos de la Galería de Xiaomi. Si no los encuentra: en esa galería abre Favoritos, selecciona todo y toca Compartir → «Favoritos en Baúl».")
+            }
+            TarjetaAjuste("Favoritos de otras galerías", textoFav, "Buscar") {
+                textoFav = "Buscando…"
+                a.buscarFavoritosSistema { textoFav = it }
+            }
+            Spacer(Modifier.height(12.dp))
             TarjetaAjuste(
                 "Clave privada",
                 if (a.tieneClave()) "Configurada." else "Sin configurar.",
@@ -1349,7 +1357,7 @@ private fun AjustesScreen(a: MainActivity) {
             Spacer(Modifier.height(12.dp))
             TarjetaAjuste("Tamaño de miniaturas", "Pellizca la cuadrícula de fotos para hacerlas más grandes o pequeñas.", null) {}
             Spacer(Modifier.height(24.dp))
-            Text("Baúl 2.8 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
+            Text("Baúl 2.9 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
         }
     }
     if (dialogoClave) ClaveDialog(a, 0) { dialogoClave = false; refrescar++ }

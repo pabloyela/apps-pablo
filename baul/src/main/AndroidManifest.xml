@@ -41,6 +41,23 @@
             </intent-filter>
         </activity>
 
+        <!-- «Compartir → Favoritos en Baúl» desde otra galería: marca esas fotos como favoritas -->
+        <activity
+            android:name=".FavoritosActivity"
+            android:exported="true"
+            android:label="Favoritos en Baúl"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Para abrir los videos de la bóveda en Pelis sin sacarlos de su escondite -->
         <provider
             android:name="androidx.core.content.FileProvider"

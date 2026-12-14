@@ -207,6 +207,10 @@ class MainActivity : ComponentActivity(), PlayerHost {
         lifecycleScope.launch {
             val lista = withContext(Dispatchers.IO) { Repo.load(this@MainActivity) }
             medios.value = lista
+            // Favoritos marcados por otras galerías (y los que llegaron por «Compartir»)
+            val (_, nuevos) = withContext(Dispatchers.IO) { Favoritos.importarDelSistema(this@MainActivity) }
+            favoritos.value = Favoritos.todos(this@MainActivity)
+            if (nuevos > 0) aviso(if (nuevos == 1) "1 favorito traído de la galería" else "$nuevos favoritos traídos de la galería")
             if (pila.any { it is Pant.Papelera }) cargarPapelera()
         }
     }
@@ -214,6 +218,21 @@ class MainActivity : ComponentActivity(), PlayerHost {
     fun cargarPapelera() {
         lifecycleScope.launch {
             papelera.value = withContext(Dispatchers.IO) { Repo.load(this@MainActivity, trashed = true) }
+        }
+    }
+
+    /** Desde Ajustes: busca favoritos de otras galerías y dice qué encontró. */
+    fun buscarFavoritosSistema(listo: (String) -> Unit) {
+        lifecycleScope.launch {
+            val (total, nuevos) = withContext(Dispatchers.IO) { Favoritos.importarDelSistema(this@MainActivity) }
+            favoritos.value = Favoritos.todos(this@MainActivity)
+            listo(
+                when {
+                    total == 0 -> "Android no tiene favoritos marcados: la Galería de Xiaomi los guarda aparte. Usa «Compartir → Favoritos en Baúl»."
+                    nuevos == 0 -> "Encontré $total favoritos del sistema; ya estaban en Baúl."
+                    else -> "Encontré $total favoritos del sistema; $nuevos nuevos agregados."
+                }
+            )
         }
     }
 

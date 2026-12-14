@@ -149,6 +149,109 @@ object Favoritos {
         medias.forEach { if (marcar) s += it.uri.toString() else s -= it.uri.toString() }
         prefs(c).edit().putStringSet("ids", s).apply()
     }
+
+    fun agregar(c: Context, uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        prefs(c).edit().putStringSet("ids", todos(c) + uris).apply()
+    }
+
+    /** Uri estándar (la misma que usa la línea de tiempo) para un elemento de MediaStore. */
+    fun uriDe(id: Long, video: Boolean): String {
+        val base = if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        return ContentUris.withAppendedId(base, id).toString()
+    }
+
+    /**
+     * Favoritos marcados en Android por otras galerías (marca común «is_favorite»).
+     * Devuelve (total encontrados, nuevos agregados). Solo agrega los que no había visto antes,
+     * así si quitas uno en Baúl no vuelve a aparecer.
+     */
+    fun importarDelSistema(c: Context): Pair<Int, Int> {
+        val p = prefs(c)
+        val vistos = p.getStringSet("sistema_vistos", emptySet()) ?: emptySet()
+        val encontrados = mutableSetOf<String>()
+        for (video in listOf(false, true)) {
+            val base = if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            val args = Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_FAVORITE, MediaStore.MATCH_ONLY)
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE)
+            }
+            try {
+                c.contentResolver.query(base, arrayOf(MediaStore.MediaColumns._ID), args, null)?.use { cur ->
+                    while (cur.moveToNext()) encontrados += uriDe(cur.getLong(0), video)
+                }
+            } catch (e: Exception) {
+                // sin permiso: nada
+            }
+        }
+        val nuevos = encontrados - vistos
+        if (nuevos.isNotEmpty()) agregar(c, nuevos)
+        p.edit().putStringSet("sistema_vistos", vistos + encontrados).apply()
+        return encontrados.size to nuevos.size
+    }
+
+    /**
+     * Marca como favoritos los elementos que llegan por «Compartir» desde otra galería.
+     * Los reconoce por su identificador de Android o por nombre + tamaño. Devuelve cuántos reconoció.
+     */
+    fun marcarCompartidos(c: Context, recibidos: List<Uri>): Int {
+        val hallados = mutableSetOf<String>()
+        for (u in recibidos) {
+            buscar(c, u)?.let { hallados += it }
+        }
+        agregar(c, hallados)
+        return hallados.size
+    }
+
+    private fun buscar(c: Context, u: Uri): String? {
+        // 1) Uri de MediaStore: content://media/<volumen>/images|video/media/<id>
+        if (u.authority == "media") {
+            val id = try { ContentUris.parseId(u) } catch (e: Exception) { -1L }
+            if (id > 0) return uriDe(id, u.toString().contains("/video/"))
+        }
+        // 2) Nombre y tamaño del archivo compartido
+        var nombre: String? = null
+        var tam = -1L
+        try {
+            c.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { cur ->
+                if (cur.moveToFirst()) {
+                    nombre = cur.getString(0)
+                    if (!cur.isNull(1)) tam = cur.getLong(1)
+                }
+            }
+        } catch (e: Exception) {
+        }
+        // 3) Si no, sacamos el nombre de la ruta (p. ej. …%2FDCIM%2FCamera%2FIMG_1.jpg)
+        if (nombre.isNullOrBlank()) {
+            nombre = Uri.decode(u.toString()).substringAfterLast('/').substringBefore('?').ifBlank { null }
+        }
+        val n = nombre ?: return null
+        for (video in listOf(false, true)) {
+            val base = if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            try {
+                c.contentResolver.query(
+                    base,
+                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.SIZE),
+                    "${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                    arrayOf(n),
+                    null
+                )?.use { cur ->
+                    var primero = -1L
+                    while (cur.moveToNext()) {
+                        val id = cur.getLong(0)
+                        if (primero < 0) primero = id
+                        if (tam > 0 && cur.getLong(1) == tam) return uriDe(id, video)
+                    }
+                    if (primero > 0 && (tam <= 0 || cur.count == 1)) return uriDe(primero, video)
+                }
+            } catch (e: Exception) {
+            }
+        }
+        return null
+    }
 }
 
 // ---------- Miniaturas ----------
