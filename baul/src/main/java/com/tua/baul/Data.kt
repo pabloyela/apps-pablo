@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -257,18 +261,35 @@ object Favoritos {
 // ---------- Miniaturas ----------
 
 object Miniaturas {
-    val cache = LruCache<String, Bitmap>(400)
+    // Caché medida en memoria real (no en cantidad de fotos): ~1/6 de lo que Android le da a Baúl
+    val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+
+    // Pocas cargas a la vez: el scroll no se traba y lo que sale de pantalla se cancela antes de cargarse
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val cargador = Dispatchers.IO.limitedParallelism(4)
+
+    /** Tamaños fijos para reutilizar la caché aunque cambies de columnas. */
+    fun medida(px: Int): Int = when {
+        px <= 200 -> 192
+        px <= 280 -> 256
+        px <= 400 -> 384
+        else -> 512
+    }
 }
 
 @Composable
 fun Miniatura(uri: Uri, modifier: Modifier = Modifier, tam: Int = 320) {
     val context = LocalContext.current
-    val key = "$uri@$tam"
-    val bmp by produceState<Bitmap?>(Miniaturas.cache.get(key), key) {
+    val t = Miniaturas.medida(tam)
+    val key = "$uri@$t"
+    val enCache = remember(key) { Miniaturas.cache.get(key) }
+    val bmp by produceState(enCache, key) {
         if (value == null) {
-            value = withContext(Dispatchers.IO) {
+            value = withContext(Miniaturas.cargador) {
                 try {
-                    context.contentResolver.loadThumbnail(uri, Size(tam, tam), null)
+                    context.contentResolver.loadThumbnail(uri, Size(t, t), null)
                         .also { Miniaturas.cache.put(key, it) }
                 } catch (e: Exception) {
                     null
@@ -276,10 +297,20 @@ fun Miniatura(uri: Uri, modifier: Modifier = Modifier, tam: Int = 320) {
             }
         }
     }
+    // Las que ya estaban en caché aparecen al instante; las nuevas entran con un fundido corto
+    val alfa by animateFloatAsState(
+        if (bmp != null) 1f else 0f,
+        animationSpec = tween(if (enCache != null) 0 else 160),
+        label = "miniatura"
+    )
     Box(modifier.background(Color(0xFF1E1E22))) {
         val b = bmp
         if (b != null) {
-            Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val img = remember(b) { b.asImageBitmap() }
+            Image(
+                img, null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = alfa }
+            )
         }
     }
 }

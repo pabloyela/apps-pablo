@@ -12,8 +12,8 @@ android {
         applicationId = "com.tua.pelis"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     // Llave fija: así cada APK nuevo se instala encima del anterior
@@ -32,7 +32,9 @@ android {
             signingConfig = signingConfigs.getByName("pelis")
         }
         release {
-            isMinifyEnabled = false
+            // Versión optimizada (más fluida que la de pruebas); R8 quita y compacta código sin usar
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("pelis")
         }
     }

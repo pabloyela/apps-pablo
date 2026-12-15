@@ -122,6 +122,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -393,6 +394,9 @@ fun MediaGrid(
     val scope = rememberCoroutineScope()
     val densidad = LocalDensity.current
     val bordePx = with(densidad) { 80.dp.toPx() }
+    // Tamaño real de cada celda en píxeles: la miniatura se pide a esa medida, ni más ni menos
+    val anchoPantalla = LocalConfiguration.current.screenWidthDp
+    val tamCelda = remember(cols, anchoPantalla) { with(densidad) { (anchoPantalla.dp.toPx() / cols).toInt() } }
     var ignorarToque by remember { mutableStateOf(false) }
     val favs = a.favoritos.value
 
@@ -519,7 +523,7 @@ fun MediaGrid(
                     }
                 }
                 is Celda.Item -> item(key = c.m.id) {
-                    CeldaMedia(c.m, c.m.id in sel, sel.isNotEmpty(), c.m.uri.toString() in favs)
+                    CeldaMedia(c.m, c.m.id in sel, sel.isNotEmpty(), c.m.uri.toString() in favs, tamCelda)
                 }
             }
         }
@@ -606,9 +610,9 @@ private fun BarraFechas(
 }
 
 @Composable
-private fun CeldaMedia(m: Media, seleccionado: Boolean, seleccionando: Boolean, favorito: Boolean) {
+private fun CeldaMedia(m: Media, seleccionado: Boolean, seleccionando: Boolean, favorito: Boolean, tam: Int = 320) {
     Box(Modifier.aspectRatio(1f).padding(1.dp)) {
-        Miniatura(m.uri, Modifier.fillMaxSize())
+        Miniatura(m.uri, Modifier.fillMaxSize(), tam)
         if (m.video) {
             Row(
                 Modifier.align(Alignment.BottomEnd).padding(4.dp)
@@ -1357,7 +1361,7 @@ private fun AjustesScreen(a: MainActivity) {
             Spacer(Modifier.height(12.dp))
             TarjetaAjuste("Tamaño de miniaturas", "Pellizca la cuadrícula de fotos para hacerlas más grandes o pequeñas.", null) {}
             Spacer(Modifier.height(24.dp))
-            Text("Baúl 2.9 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
+            Text("Baúl 3.0 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
         }
     }
     if (dialogoClave) ClaveDialog(a, 0) { dialogoClave = false; refrescar++ }
@@ -1452,13 +1456,15 @@ private fun ClaveDialog(a: MainActivity, esp: Int, onCerrar: () -> Unit) {
 // Área privada (bóveda)
 // ======================================================================
 
-private val miniBoveda = LruCache<String, Bitmap>(200)
+private val miniBoveda = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
+    override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+}
 
 @Composable
 private fun MiniaturaBoveda(a: MainActivity, item: VItem, modifier: Modifier) {
     val bmp by produceState<Bitmap?>(miniBoveda.get("${a.espacio}/" + item.file), item.file) {
         if (value == null) {
-            value = withContext(Dispatchers.IO) { a.miniaturaBoveda(item)?.also { miniBoveda.put("${a.espacio}/" + item.file, it) } }
+            value = withContext(Miniaturas.cargador) { a.miniaturaBoveda(item)?.also { miniBoveda.put("${a.espacio}/" + item.file, it) } }
         }
     }
     Box(modifier.background(Tarjeta)) {

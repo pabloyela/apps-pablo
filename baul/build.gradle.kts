@@ -12,8 +12,8 @@ android {
         applicationId = "com.tua.baul"
         minSdk = 30
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.9"
+        versionCode = 13
+        versionName = "3.0"
     }
 
     // Llave fija: cada APK nuevo se instala encima del anterior (¡y no se pierde la bóveda!)
@@ -31,7 +31,9 @@ android {
             signingConfig = signingConfigs.getByName("baul")
         }
         release {
-            isMinifyEnabled = false
+            // Versión optimizada (más fluida que la de pruebas); R8 quita y compacta código sin usar
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("baul")
         }
     }

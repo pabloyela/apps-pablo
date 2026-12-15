@@ -12,8 +12,8 @@ android {
         applicationId = "com.tua.claroscuro"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "2.0"
     }
 
     // Llave fija: cada APK nuevo se instala encima del anterior
@@ -31,7 +31,9 @@ android {
             signingConfig = signingConfigs.getByName("claro")
         }
         release {
-            isMinifyEnabled = false
+            // Versión optimizada (más fluida que la de pruebas); R8 quita y compacta código sin usar
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("claro")
         }
     }
