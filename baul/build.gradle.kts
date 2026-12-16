@@ -12,8 +12,8 @@ android {
         applicationId = "com.tua.baul"
         minSdk = 30
         targetSdk = 35
-        versionCode = 15
-        versionName = "3.2"
+        versionCode = 16
+        versionName = "3.3"
     }
 
     // Llave fija: cada APK nuevo se instala encima del anterior (¡y no se pierde la bóveda!)

@@ -80,6 +80,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
@@ -1514,7 +1515,7 @@ private fun AjustesScreen(a: MainActivity) {
             Spacer(Modifier.height(12.dp))
             TarjetaAjuste("Tamaño de miniaturas", "Pellizca la cuadrícula de fotos para hacerlas más grandes o pequeñas.", null) {}
             Spacer(Modifier.height(24.dp))
-            Text("Baúl 3.2 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
+            Text("Baúl 3.3 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
         }
     }
     if (dialogoClave) ClaveDialog(a, 0) { dialogoClave = false; refrescar++ }
@@ -1665,6 +1666,8 @@ private fun BovedaScreen(a: MainActivity) {
     var albumSel by a.albumPrivado // "" = sin álbum, null = ver todo
     var dialogoAlbum by remember { mutableStateOf(false) }
     var nuevoAlbum by remember { mutableStateOf(false) }
+    var revisando by remember { mutableStateOf(false) }
+    var revision by remember { mutableStateOf<Boveda.Revision?>(null) }
     var opcionesAlbum by remember { mutableStateOf<String?>(null) }
     val versionAl = a.versionAlbumes.intValue
     val albumes = remember(todosItems, versionAl) { a.albumesBoveda(todosItems) }
@@ -1681,6 +1684,11 @@ private fun BovedaScreen(a: MainActivity) {
             Column(Modifier.weight(1f).padding(start = 6.dp)) {
                 Text("Privado", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text("${items.size} elementos", fontSize = 13.sp, color = Suave)
+            }
+            IconoBoton(Icons.Rounded.Insights, "Revisar espacio y duplicados") {
+                revision = null
+                revisando = true
+                a.revisarBoveda { revision = it }
             }
             IconoBoton(Icons.Rounded.FolderOpen, "Carpeta de respaldo automático") { a.elegirCarpetaRespaldo() }
             IconoBoton(Icons.Rounded.Backup, "Respaldar") { dialogo = DialogoBoveda.RESPALDAR }
@@ -1815,6 +1823,60 @@ private fun BovedaScreen(a: MainActivity) {
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { dialogoAlbum = false }) { Text("Cancelar", color = Suave) } }
+        )
+    }
+
+    if (revisando) {
+        val r = revision
+        AlertDialog(
+            onDismissRequest = { revisando = false },
+            title = { Text("Área privada") },
+            text = {
+                if (r == null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = Acento, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Text("Revisando…", color = Suave, modifier = Modifier.padding(start = 12.dp))
+                    }
+                } else {
+                    Column {
+                        Text("${r.fotos} fotos · ${r.videos} videos", fontSize = 16.sp)
+                        Text("Ocupan ${formatSize(r.bytes)}", fontSize = 16.sp, color = Suave)
+                        Spacer(Modifier.height(12.dp))
+                        if (r.recuperados > 0) {
+                            Text(
+                                "Recuperé ${r.recuperados} archivo(s) que habían quedado fuera de la lista. Están en «Sin álbum».",
+                                fontSize = 14.sp, color = Acento
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        if (r.duplicados.isEmpty()) {
+                            Text("No hay duplicados.", fontSize = 14.sp, color = Suave)
+                        } else {
+                            Text(
+                                "Encontré ${r.duplicados.size} copia(s) idénticas. Si las quitas, se conserva una de cada una " +
+                                    "(la que esté en un álbum).",
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                val dups = r?.duplicados ?: emptyList()
+                if (dups.isNotEmpty()) {
+                    TextButton(onClick = {
+                        a.eliminarDeBoveda(dups)
+                        revisando = false
+                    }) { Text("Quitar copias", color = Color(0xFFFF6B6B)) }
+                } else {
+                    TextButton(onClick = { revisando = false }) { Text("Listo", color = Acento) }
+                }
+            },
+            dismissButton = {
+                if (!r?.duplicados.isNullOrEmpty()) {
+                    TextButton(onClick = { revisando = false }) { Text("Ahora no", color = Suave) }
+                }
+            }
         )
     }
 

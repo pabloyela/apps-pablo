@@ -154,6 +154,10 @@ object Favoritos {
         prefs(c).edit().putStringSet("ids", s).apply()
     }
 
+    /** Con «Administración de medios» Android marca favoritos sin mostrar un cuadro cada vez. */
+    fun puedeSinPreguntar(c: Context): Boolean =
+        android.os.Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(c)
+
     fun agregar(c: Context, uris: Collection<String>) {
         if (uris.isEmpty()) return
         prefs(c).edit().putStringSet("ids", todos(c) + uris).apply()

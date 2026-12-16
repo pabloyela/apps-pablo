@@ -365,6 +365,27 @@ class MainActivity : ComponentActivity(), PlayerHost {
         val marcar = !lista.all { it.uri.toString() in favoritos.value }
         Favoritos.alternar(this, lista, marcar)
         favoritos.value = Favoritos.todos(this)
+        // También en Android, para que cualquier galería (y Baúl reinstalado) los vea.
+        // Con el permiso de «Administración de medios» no aparece ningún cuadro de confirmación.
+        try {
+            val pi = MediaStore.createFavoriteRequest(contentResolver, lista.map { it.uri }, marcar)
+            if (Favoritos.puedeSinPreguntar(this)) {
+                pedir(pi) { }
+            }
+        } catch (e: Exception) {
+            // si el sistema no lo permite, quedan al menos en Baúl
+        }
+    }
+
+    /** Revisa el área privada abierta: espacio, archivos recuperados y duplicados. */
+    fun revisarBoveda(listo: (Boveda.Revision) -> Unit) {
+        val esp = espacio
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { Boveda.revisar(this@MainActivity, esp) }
+            bovedaItems.value = Boveda.items(this@MainActivity, esp)
+            versionAlbumes.intValue++
+            listo(r)
+        }
     }
 
     /** Mueve fotos/videos a una carpeta (álbum). */
@@ -719,15 +740,21 @@ class MainActivity : ComponentActivity(), PlayerHost {
         val esp = espacio
         guardando.intValue++
         lifecycleScope.launch {
-            val hechos = withContext(Dispatchers.IO) { Boveda.meter(this@MainActivity, esp, lista) }
+            val r = withContext(Dispatchers.IO) { Boveda.meter(this@MainActivity, esp, lista) }
+            val hechos = r.nuevos
             guardando.intValue--
-            if (hechos.isEmpty()) {
+            if (hechos.isEmpty() && r.yaEstaban.isEmpty()) {
                 aviso("No se pudo mover")
                 return@launch
             }
-            pedir(MediaStore.createDeleteRequest(contentResolver, hechos.map { it.first.uri })) { ok ->
+            // Los que ya estaban en privado no se copian otra vez: solo se quita el original de la galería
+            val originales = hechos.map { it.first.uri } + r.yaEstaban.map { it.uri }
+            pedir(MediaStore.createDeleteRequest(contentResolver, originales)) { ok ->
                 if (ok) {
-                    aviso("${hechos.size} a privado")
+                    aviso(
+                        if (r.yaEstaban.isEmpty()) "${hechos.size} a privado"
+                        else "${hechos.size} a privado · ${r.yaEstaban.size} ya estaban (no se duplicaron)"
+                    )
                     despues()
                 } else {
                     Boveda.deshacer(this@MainActivity, esp, hechos.map { it.second })

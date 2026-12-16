@@ -182,9 +182,22 @@ object Boveda {
 
     // ---------- Meter y sacar ----------
 
-    fun meter(c: Context, esp: Int, medias: List<Media>): List<Pair<Media, VItem>> {
+    /** Lo que pasó al mover a privado: los copiados nuevos y los que ya estaban (no se copian otra vez). */
+    data class Metidos(val nuevos: List<Pair<Media, VItem>>, val yaEstaban: List<Media>)
+
+    fun meter(c: Context, esp: Int, medias: List<Media>): Metidos {
         val hechos = mutableListOf<Pair<Media, VItem>>()
+        val yaEstaban = mutableListOf<Media>()
+        val existentes = items(c, esp)
         for (m in medias) {
+            // ¿Ya está en privado? (mismo nombre, misma fecha y mismo tamaño) → no se duplica
+            val igual = existentes.any {
+                it.name == m.name && it.date == m.date && (m.size <= 0 || archivo(c, esp, it).length() == m.size)
+            }
+            if (igual) {
+                yaEstaban += m
+                continue
+            }
             val ext = m.name.substringAfterLast('.', if (m.video) "mp4" else "jpg")
             val nombre = UUID.randomUUID().toString() + "." + ext
             val destino = File(dir(c, esp), nombre)
@@ -198,7 +211,68 @@ object Boveda {
             }
         }
         if (hechos.isNotEmpty()) guardar(c, esp, items(c, esp) + hechos.map { it.second })
-        return hechos
+        return Metidos(hechos, yaEstaban)
+    }
+
+    // ---------- Revisión: espacio, archivos perdidos y duplicados ----------
+
+    data class Revision(val fotos: Int, val videos: Int, val bytes: Long, val recuperados: Int, val duplicados: List<VItem>)
+
+    private fun mimeDe(nombre: String): String = when (nombre.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "heic", "heif" -> "image/heic"
+        "mp4", "m4v" -> "video/mp4"
+        "mov" -> "video/quicktime"
+        "3gp" -> "video/3gpp"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        else -> ""
+    }
+
+    /** Huella rápida: MD5 del inicio y del final del archivo (suficiente para detectar copias exactas). */
+    private fun huella(f: File): String = try {
+        val md = MessageDigest.getInstance("MD5")
+        val trozo = 256 * 1024
+        java.io.RandomAccessFile(f, "r").use { r ->
+            val buf = ByteArray(trozo)
+            val n1 = r.read(buf, 0, minOf(trozo.toLong(), r.length()).toInt())
+            if (n1 > 0) md.update(buf, 0, n1)
+            if (r.length() > trozo * 2L) {
+                r.seek(r.length() - trozo)
+                val n2 = r.read(buf, 0, trozo)
+                if (n2 > 0) md.update(buf, 0, n2)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    } catch (e: Exception) {
+        f.name // si no se puede leer, no se considera duplicado de nada
+    }
+
+    /**
+     * Revisa el área: cuánto ocupa, recupera archivos que quedaron fuera de la lista
+     * (p. ej. si la app se cerró a mitad de un movimiento) y encuentra copias idénticas.
+     */
+    fun revisar(c: Context, esp: Int): Revision {
+        val conocidos = items(c, esp)
+        val nombres = conocidos.map { it.file }.toSet()
+        val sueltos = dir(c, esp).listFiles()?.filter { it.isFile && it.name !in nombres && mimeDe(it.name).isNotEmpty() } ?: emptyList()
+        val recuperados = sueltos.map { VItem(it.name, it.name, mimeDe(it.name), it.lastModified(), "") }
+        if (recuperados.isNotEmpty()) guardar(c, esp, conocidos + recuperados)
+        val todos = conocidos + recuperados
+        var bytes = 0L
+        todos.forEach { bytes += archivo(c, esp, it).length() }
+        val dups = mutableListOf<VItem>()
+        todos.groupBy { archivo(c, esp, it).length() }.values.filter { it.size > 1 }.forEach { mismoTam ->
+            mismoTam.groupBy { huella(archivo(c, esp, it)) }.values.filter { it.size > 1 }.forEach { iguales ->
+                // Se conserva una: la que esté en un álbum, si hay alguna
+                val conservar = iguales.firstOrNull { it.album.isNotBlank() } ?: iguales.first()
+                dups += iguales.filter { it.file != conservar.file }
+            }
+        }
+        return Revision(todos.count { !it.video }, todos.count { it.video }, bytes, recuperados.size, dups)
     }
 
     fun deshacer(c: Context, esp: Int, sel: List<VItem>) {
