@@ -685,6 +685,11 @@ class MainActivity : ComponentActivity(), PlayerHost {
 
     fun tieneCarpetaRespaldo() = Boveda.carpetaRespaldo(this) != null
 
+    /** Nombre legible de la carpeta de respaldo, p. ej. "Documents/Respaldos". */
+    fun nombreCarpetaRespaldo(): String? = Boveda.carpetaRespaldo(this)?.let {
+        Uri.decode(Uri.parse(it).lastPathSegment ?: "").substringAfter(':').ifBlank { "Almacenamiento principal" }
+    }
+
     /** Regresar al área privada mientras la sesión sigue abierta. */
     fun volverABoveda() {
         if (bovedaAbierta.value && pila.lastOrNull() !is Pant.Boveda) ir(Pant.Boveda)

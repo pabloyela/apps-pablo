@@ -81,6 +81,9 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
@@ -1515,7 +1518,7 @@ private fun AjustesScreen(a: MainActivity) {
             Spacer(Modifier.height(12.dp))
             TarjetaAjuste("Tamaño de miniaturas", "Pellizca la cuadrícula de fotos para hacerlas más grandes o pequeñas.", null) {}
             Spacer(Modifier.height(24.dp))
-            Text("Baúl 3.3 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
+            Text("Baúl 3.4 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
         }
     }
     if (dialogoClave) ClaveDialog(a, 0) { dialogoClave = false; refrescar++ }
@@ -1682,18 +1685,47 @@ private fun BovedaScreen(a: MainActivity) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconoBoton(Icons.AutoMirrored.Rounded.ArrowBack, "Regresar") { a.atras() }
             Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                Text("Privado", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("${items.size} elementos", fontSize = 13.sp, color = Suave)
+                Text("Privado", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("${items.size} elementos", fontSize = 13.sp, color = Suave, maxLines = 1)
             }
-            IconoBoton(Icons.Rounded.Insights, "Revisar espacio y duplicados") {
-                revision = null
-                revisando = true
-                a.revisarBoveda { revision = it }
-            }
-            IconoBoton(Icons.Rounded.FolderOpen, "Carpeta de respaldo automático") { a.elegirCarpetaRespaldo() }
-            IconoBoton(Icons.Rounded.Backup, "Respaldar") { dialogo = DialogoBoveda.RESPALDAR }
-            IconoBoton(Icons.Rounded.UploadFile, "Importar respaldo") { dialogo = DialogoBoveda.IMPORTAR }
             IconoBoton(Icons.Rounded.Lock, "Cerrar") { a.cerrarBoveda() }
+            // Lo que se usa menos va en el menú de tres puntos
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconoBoton(Icons.Rounded.MoreVert, "Más opciones") { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Tarjeta) {
+                    DropdownMenuItem(
+                        text = { Text("Revisar espacio y duplicados") },
+                        leadingIcon = { Icon(Icons.Rounded.Insights, null) },
+                        onClick = {
+                            menu = false
+                            revision = null
+                            revisando = true
+                            a.revisarBoveda { revision = it }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Respaldar ahora") },
+                        leadingIcon = { Icon(Icons.Rounded.Backup, null) },
+                        onClick = { menu = false; dialogo = DialogoBoveda.RESPALDAR }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("Carpeta de respaldo automático")
+                                Text(a.nombreCarpetaRespaldo() ?: "Sin elegir", fontSize = 12.sp, color = Suave)
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                        onClick = { menu = false; a.elegirCarpetaRespaldo() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Importar respaldo") },
+                        leadingIcon = { Icon(Icons.Rounded.UploadFile, null) },
+                        onClick = { menu = false; dialogo = DialogoBoveda.IMPORTAR }
+                    )
+                }
+            }
         }
         val dias = a.diasSinRespaldo.value
         if (dias != null) {
