@@ -43,6 +43,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -251,48 +260,45 @@ private fun InicioScreen(a: MainActivity) {
     }
     val elegidos = remember(lista, sel) { lista.filter { it.id in sel } }
 
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        if (sel.isNotEmpty()) {
-            CabeceraSeleccion(sel.size, onCerrar = { sel = emptySet() }, onTodo = { sel = lista.map { it.id }.toSet() })
-        } else {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Baúl", fontSize = 30.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f).pointerInput(Unit) {
-                        detectTapGestures(onLongPress = { a.irPatron() })
-                    }
-                )
-                if (a.bovedaAbierta.value) {
-                    IconoBoton(Icons.Rounded.Lock, "Volver a privado") { a.volverABoveda() }
-                }
-                IconoBoton(Icons.Rounded.CleaningServices, "Liberar espacio") { a.ir(Pant.Limpieza) }
-                IconoBoton(Icons.Rounded.CalendarMonth, "Buscar por fecha") { elegirMes = true }
-                IconoBoton(Icons.Rounded.Search, "Buscar") { buscando = !buscando; if (!buscando) texto = "" }
-                IconoBoton(Icons.Rounded.Settings, "Ajustes") { a.ir(Pant.Ajustes) }
+    // Rejilla a pantalla completa; la barra de arriba y la de abajo flotan encima
+    val estadoGrid = rememberLazyGridState()
+    val densidadI = LocalDensity.current
+    var altoArriba by remember { mutableIntStateOf(0) }
+    var barraVisible by remember { mutableStateOf(true) }
+    val conexion = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -6f) barraVisible = false        // bajando: se esconde
+                else if (available.y > 6f) barraVisible = true     // subiendo: vuelve
+                return Offset.Zero
             }
         }
-        if (buscando && sel.isEmpty()) {
-            OutlinedTextField(
-                value = texto,
-                onValueChange = { texto = it },
-                singleLine = true,
-                placeholder = { Text("Nombre, álbum o fecha (ej. marzo 2024)") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Tarjeta, unfocusedContainerColor = Tarjeta,
-                    focusedIndicatorColor = Acento
-                )
-            )
-        }
+    }
+    LaunchedEffect(a.pestana.intValue, sel.isEmpty()) { barraVisible = true }
+    val rellenoArriba = if (altoArriba == 0) 110.dp else with(densidadI) { altoArriba.toDp() } - 8.dp
+    val rellenoAbajo = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp
 
-        Box(Modifier.weight(1f)) {
-            if (todos == null) {
-                CircularProgressIndicator(color = Acento, modifier = Modifier.align(Alignment.Center))
-            } else if (a.pestana.intValue == 0) {
-                MediaGrid(a, lista, sel, { sel = it }, arriba = {
+    // Rango de fechas visible (como en la galería de Xiaomi); null = estás arriba del todo
+    val fechasPorId = remember(lista) { lista.associate { it.id to it.date } }
+    val rango by remember(fechasPorId) {
+        derivedStateOf {
+            if (estadoGrid.firstVisibleItemIndex == 0 && estadoGrid.firstVisibleItemScrollOffset < 60) null
+            else {
+                val f = estadoGrid.layoutInfo.visibleItemsInfo.mapNotNull { fechasPorId[it.key as? Long ?: -1L] }
+                if (f.isEmpty()) null else rangoFechas(f.max(), f.min())
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().nestedScroll(conexion)) {
+        if (todos == null) {
+            CircularProgressIndicator(color = Acento, modifier = Modifier.align(Alignment.Center))
+        } else if (a.pestana.intValue == 0) {
+            MediaGrid(
+                a, lista, sel, { sel = it },
+                state = estadoGrid,
+                relleno = PaddingValues(top = rellenoArriba, bottom = rellenoAbajo),
+                arriba = {
                     Column {
                     val mf = mes
                     if (mf != null) {
@@ -314,18 +320,92 @@ private fun InicioScreen(a: MainActivity) {
                         items(Filtro.entries) { f -> Pildora(f.nombre, f == filtro) { filtro = f; sel = emptySet() } }
                     }
                     }
-                })
-            } else {
+}
+            )
+        } else {
+            Box(Modifier.fillMaxSize().padding(top = rellenoArriba, bottom = rellenoAbajo - 16.dp)) {
                 AlbumesGrid(a, todos)
             }
         }
 
+        // ---- Barra de arriba, transparente sobre las fotos ----
+        Column(
+            Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(Color(0xF0000000), Color(0xB3000000), Color.Transparent)))
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(bottom = 14.dp)
+                .onSizeChanged { altoArriba = it.height }
+        ) {
+            if (sel.isNotEmpty()) {
+                CabeceraSeleccion(sel.size, onCerrar = { sel = emptySet() }, onTodo = { sel = lista.map { it.id }.toSet() })
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val enAlbumes = a.pestana.intValue == 1
+                    androidx.compose.animation.Crossfade(
+                        targetState = if (enAlbumes) null else rango,
+                        label = "titulo",
+                        modifier = Modifier.weight(1f).pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { a.irPatron() })
+                        }
+                    ) { r ->
+                        if (r == null) {
+                            Text(if (enAlbumes) "Álbumes" else "Baúl", fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        } else {
+                            Text(r, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (a.bovedaAbierta.value) {
+                        IconoBoton(Icons.Rounded.Lock, "Volver a privado") { a.volverABoveda() }
+                    }
+                    IconoBoton(Icons.Rounded.CleaningServices, "Liberar espacio") { a.ir(Pant.Limpieza) }
+                    IconoBoton(Icons.Rounded.CalendarMonth, "Buscar por fecha") { elegirMes = true }
+                    IconoBoton(Icons.Rounded.Search, "Buscar") { buscando = !buscando; if (!buscando) texto = "" }
+                    IconoBoton(Icons.Rounded.Settings, "Ajustes") { a.ir(Pant.Ajustes) }
+                }
+            }
+            if (buscando && sel.isEmpty()) {
+                OutlinedTextField(
+                    value = texto,
+                    onValueChange = { texto = it },
+                    singleLine = true,
+                    placeholder = { Text("Nombre, álbum o fecha (ej. marzo 2024)") },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Tarjeta, unfocusedContainerColor = Tarjeta,
+                        focusedIndicatorColor = Acento
+                    )
+                )
+            }
+        }
+
+        // ---- Abajo: barra de selección, o la barra flotante Fotos / Álbumes ----
         if (sel.isNotEmpty()) {
-            BarraSeleccion(a, elegidos) { sel = emptySet() }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Tarjeta)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+            ) {
+                BarraSeleccion(a, elegidos) { sel = emptySet() }
+            }
         } else {
-            Row(Modifier.fillMaxWidth().background(Tarjeta).padding(vertical = 4.dp)) {
-                PestanaInferior(Icons.Rounded.Photo, "Fotos", a.pestana.intValue == 0) { a.pestana.intValue = 0 }
-                PestanaInferior(Icons.Rounded.Folder, "Álbumes", a.pestana.intValue == 1) { a.pestana.intValue = 1 }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = barraVisible,
+                enter = androidx.compose.animation.slideInVertically { it * 2 } + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.slideOutVertically { it * 2 } + androidx.compose.animation.fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 14.dp)
+            ) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(30.dp))
+                        .background(Color(0xEB202026))
+                        .border(0.5.dp, Color(0x26FFFFFF), RoundedCornerShape(30.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    PestanaFlotante(Icons.Rounded.Photo, "Fotos", a.pestana.intValue == 0) { a.pestana.intValue = 0 }
+                    PestanaFlotante(Icons.Rounded.Folder, "Álbumes", a.pestana.intValue == 1) { a.pestana.intValue = 1 }
+                }
             }
         }
     }
@@ -337,6 +417,35 @@ private fun InicioScreen(a: MainActivity) {
             sel = emptySet()
         }, onCerrar = { elegirMes = false })
     }
+}
+
+@Composable
+private fun PestanaFlotante(icon: ImageVector, texto: String, activo: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(26.dp))
+            .background(if (activo) Color(0x26FFFFFF) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, texto, tint = if (activo) Acento else Suave, modifier = Modifier.size(22.dp))
+        if (activo) {
+            Text(texto, color = Acento, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+/** "10 dic. – 22 nov." (con año si no es el actual o si cambia). */
+private fun rangoFechas(desde: Long, hasta: Long): String {
+    val es = Locale.forLanguageTag("es")
+    val d1 = diaDe(desde)
+    val d2 = diaDe(hasta)
+    val hoy = LocalDate.now()
+    val conAnio = d1.year != d2.year || d1.year != hoy.year
+    val f = java.time.format.DateTimeFormatter.ofPattern(if (conAnio) "d MMM yyyy" else "d 'de' MMMM", es)
+    val fc = java.time.format.DateTimeFormatter.ofPattern(if (conAnio) "d MMM yyyy" else "d MMM", es)
+    return if (d1 == d2) d1.format(f).replaceFirstChar { it.uppercase() }
+    else (d1.format(fc) + " – " + d2.format(fc)).replaceFirstChar { it.uppercase() }
 }
 
 @Composable
@@ -355,7 +464,7 @@ private fun RowScope.PestanaInferior(icon: ImageVector, texto: String, activo: B
 // ======================================================================
 
 private sealed class Celda {
-    data class Cabecera(val dia: LocalDate, val ids: List<Long>) : Celda()
+    data class Cabecera(val dia: LocalDate, val ids: List<Long>, val nivel: Int = 0) : Celda()
     data class Item(val m: Media) : Celda()
 }
 
@@ -372,21 +481,35 @@ fun MediaGrid(
     sel: Set<Long>,
     onSel: (Set<Long>) -> Unit,
     agrupar: Boolean = true,
+    state: LazyGridState = rememberLazyGridState(),
+    relleno: PaddingValues = PaddingValues(bottom = 16.dp),
     arriba: (@Composable () -> Unit)? = null
 ) {
     val cols = a.columnas.intValue
-    val celdas = remember(lista, agrupar) {
+    // Según el zoom: pocas columnas = por día; más columnas = por mes; muchas = por año
+    val nivel = when {
+        cols <= 4 -> 0
+        cols <= 6 -> 1
+        else -> 2
+    }
+    val celdas = remember(lista, agrupar, nivel) {
         if (!agrupar) lista.map { Celda.Item(it) }
         else {
             val out = mutableListOf<Celda>()
-            lista.groupBy { diaDe(it.date) }.forEach { (dia, ms) ->
-                out += Celda.Cabecera(dia, ms.map { it.id })
+            lista.groupBy {
+                val d = diaDe(it.date)
+                when (nivel) {
+                    0 -> d
+                    1 -> d.withDayOfMonth(1)
+                    else -> d.withDayOfYear(1)
+                }
+            }.forEach { (dia, ms) ->
+                out += Celda.Cabecera(dia, ms.map { it.id }, nivel)
                 ms.forEach { out += Celda.Item(it) }
             }
             out
         }
     }
-    val state = rememberLazyGridState()
     val selActual by rememberUpdatedState(sel)
     val onSelActual by rememberUpdatedState(onSel)
     val listaActual by rememberUpdatedState(lista)
@@ -409,7 +532,7 @@ fun MediaGrid(
     LazyVerticalGrid(
         columns = GridCells.Fixed(cols),
         state = state,
-        contentPadding = PaddingValues(bottom = 16.dp),
+        contentPadding = relleno,
         modifier = Modifier
             .fillMaxSize()
             // Cada gesto empieza "limpio"
@@ -431,7 +554,7 @@ fun MediaGrid(
                             val c = a.columnas.intValue
                             if (acumulado > 1.3f && c > 2) {
                                 a.guardarColumnas(c - 1); acumulado = 1f
-                            } else if (acumulado < 0.77f && c < 6) {
+                            } else if (acumulado < 0.77f && c < 8) {
                                 a.guardarColumnas(c + 1); acumulado = 1f
                             }
                             ev.changes.forEach { it.consume() }
@@ -499,37 +622,57 @@ fun MediaGrid(
         }
         celdas.forEach { c ->
             when (c) {
-                is Celda.Cabecera -> item(key = "d" + c.dia.toString(), span = { GridItemSpan(maxLineSpan) }) {
+                is Celda.Cabecera -> item(key = "d" + c.nivel + c.dia.toString(), span = { GridItemSpan(maxLineSpan) }) {
                     val todosDia = c.ids.all { it in sel }
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 6.dp),
+                        Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null)
+                            .heightIn(min = 36.dp)
+                            .padding(start = 12.dp, end = 4.dp, top = if (c.nivel == 0) 8.dp else 14.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(etiquetaDia(c.dia), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        // Seleccionar todo el día de un toque
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).clickable {
-                                onSel(if (todosDia) sel - c.ids.toSet() else sel + c.ids)
+                        Text(
+                            when (c.nivel) {
+                                0 -> etiquetaDia(c.dia)
+                                1 -> nombreMes(java.time.YearMonth.from(c.dia))
+                                else -> c.dia.year.toString()
                             },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                if (todosDia) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                "Seleccionar el día",
-                                tint = if (todosDia) Acento else Color(0x66FFFFFF),
-                                modifier = Modifier.size(24.dp)
-                            )
+                            fontSize = when (c.nivel) { 0 -> 14.sp; 1 -> 17.sp; else -> 22.sp },
+                            fontWeight = if (c.nivel == 0) FontWeight.SemiBold else FontWeight.Bold,
+                            color = if (c.nivel == 0) Color(0xE6FFFFFF) else Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        // Seleccionar todo el grupo: el círculo solo aparece cuando ya estás seleccionando
+                        if (sel.isNotEmpty()) {
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).clickable {
+                                    onSel(if (todosDia) sel - c.ids.toSet() else sel + c.ids)
+                                },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (todosDia) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    "Seleccionar el grupo",
+                                    tint = if (todosDia) Acento else Color(0x99FFFFFF),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                 }
                 is Celda.Item -> item(key = c.m.id) {
-                    CeldaMedia(c.m, c.m.id in sel, sel.isNotEmpty(), c.m.uri.toString() in favs, tamCelda)
+                    // Al cambiar de columnas, cada foto se desliza a su nuevo lugar
+                    Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
+                        CeldaMedia(c.m, c.m.id in sel, sel.isNotEmpty(), c.m.uri.toString() in favs, tamCelda)
+                    }
                 }
             }
         }
     }
     if (agrupar && lista.size > 60) {
-        BarraFechas(state, celdas, if (arriba != null) 1 else 0, Modifier.align(Alignment.TopEnd))
+        BarraFechas(
+            state, celdas, if (arriba != null) 1 else 0,
+            Modifier.align(Alignment.TopEnd).padding(top = relleno.calculateTopPadding(), bottom = relleno.calculateBottomPadding())
+        )
     }
     }
 }
@@ -611,7 +754,8 @@ private fun BarraFechas(
 
 @Composable
 private fun CeldaMedia(m: Media, seleccionado: Boolean, seleccionando: Boolean, favorito: Boolean, tam: Int = 320) {
-    Box(Modifier.aspectRatio(1f).padding(1.dp)) {
+    // Separación mínima entre fotos, casi de borde a borde
+    Box(Modifier.aspectRatio(1f).padding(0.5.dp)) {
         Miniatura(m.uri, Modifier.fillMaxSize(), tam)
         if (m.video) {
             Row(
@@ -1361,7 +1505,7 @@ private fun AjustesScreen(a: MainActivity) {
             Spacer(Modifier.height(12.dp))
             TarjetaAjuste("Tamaño de miniaturas", "Pellizca la cuadrícula de fotos para hacerlas más grandes o pequeñas.", null) {}
             Spacer(Modifier.height(24.dp))
-            Text("Baúl 3.0 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
+            Text("Baúl 3.1 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
         }
     }
     if (dialogoClave) ClaveDialog(a, 0) { dialogoClave = false; refrescar++ }
