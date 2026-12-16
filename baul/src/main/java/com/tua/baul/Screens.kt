@@ -331,10 +331,11 @@ private fun InicioScreen(a: MainActivity) {
         // ---- Barra de arriba, transparente sobre las fotos ----
         Column(
             Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                // Se mide primero: así cuenta la franja de la hora y el degradado completos
+                .onSizeChanged { altoArriba = it.height }
                 .background(Brush.verticalGradient(listOf(Color(0xF0000000), Color(0xB3000000), Color.Transparent)))
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(bottom = 14.dp)
-                .onSizeChanged { altoArriba = it.height }
         ) {
             if (sel.isNotEmpty()) {
                 CabeceraSeleccion(sel.size, onCerrar = { sel = emptySet() }, onTodo = { sel = lista.map { it.id }.toSet() })
@@ -523,10 +524,16 @@ fun MediaGrid(
     var ignorarToque by remember { mutableStateOf(false) }
     val favs = a.favoritos.value
 
-    fun idEn(pos: Offset): Long? = state.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-        pos.x >= info.offset.x && pos.x < info.offset.x + info.size.width &&
-            pos.y >= info.offset.y && pos.y < info.offset.y + info.size.height
-    }?.key as? Long
+    // Las posiciones de las celdas no incluyen el espacio de arriba (bajo la barra transparente):
+    // lo descontamos para saber exactamente qué foto tocaste
+    fun idEn(pos: Offset): Long? {
+        val info0 = state.layoutInfo
+        val y = pos.y + info0.viewportStartOffset
+        return info0.visibleItemsInfo.firstOrNull { info ->
+            pos.x >= info.offset.x && pos.x < info.offset.x + info.size.width &&
+                y >= info.offset.y && y < info.offset.y + info.size.height
+        }?.key as? Long
+    }
 
     Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
@@ -606,8 +613,10 @@ fun MediaGrid(
                         }
                         // Desplazamiento automático cerca de los bordes
                         val y = change.position.y
-                        if (y > size.height - bordePx) scope.launch { state.scrollBy(28f) }
-                        else if (y < bordePx) scope.launch { state.scrollBy(-28f) }
+                        val arribaPx = state.layoutInfo.beforeContentPadding
+                        val abajoPx = state.layoutInfo.afterContentPadding
+                        if (y > size.height - abajoPx - bordePx) scope.launch { state.scrollBy(28f) }
+                        else if (y < arribaPx + bordePx) scope.launch { state.scrollBy(-28f) }
                     }
                 )
             }
@@ -1505,7 +1514,7 @@ private fun AjustesScreen(a: MainActivity) {
             Spacer(Modifier.height(12.dp))
             TarjetaAjuste("Tamaño de miniaturas", "Pellizca la cuadrícula de fotos para hacerlas más grandes o pequeñas.", null) {}
             Spacer(Modifier.height(24.dp))
-            Text("Baúl 3.1 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
+            Text("Baúl 3.2 · Tecnología Universal Avanzada", color = Suave, fontSize = 13.sp)
         }
     }
     if (dialogoClave) ClaveDialog(a, 0) { dialogoClave = false; refrescar++ }
